@@ -81,5 +81,5 @@ Board profiles are in [`shared/boards.js`](shared/boards.js). Add exact board ID
 - `npm test` checks starter eligibility, Blockly generation, firmware addresses, AI code extraction, project persistence, serial sample parsing, board detection, and library input validation.
 - `npm run test:physics` requires `g++` and exercises the same pure C++ engine used by the Arduino 8-ball sketch. Physics, match rules, and Arduino presentation are separate in [`firmware/billiards/`](firmware/billiards/).
 - `npm run compile:matrix` compiles every applicable board/starter pair with the same merged-binary pipeline used by the server. It can take several minutes and writes [`docs/compile-matrix.md`](docs/compile-matrix.md).
-- GitHub Actions builds the web app, runs the JS and host C++ tests, and compiles the starter matrix.
+- To enable CI, move ci/verify.yml to .github/workflows/
 - For hot reload, keep `npm start` running and run `npm run dev` in another terminal, then open the URL printed by Vite.
