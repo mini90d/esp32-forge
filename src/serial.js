@@ -1,6 +1,10 @@
 import { ESPLoader, Transport } from 'esptool-js';
 import SparkMD5 from 'spark-md5';
 
+export function choosePort(serial = navigator.serial) {
+  return serial.requestPort();
+}
+
 export function parseAddress(value) {
   const normalized = value.trim();
   if (!/^(?:0x)?[0-9a-f]+$/i.test(normalized)) throw new Error('Enter a valid hex flash address, e.g. 0x0.');

@@ -2,7 +2,7 @@ import './style.css';
 import { boards, boardById, boardsForChip, chipForBoard, pinMap } from '../shared/boards.js';
 import { eligibleProjects, projectSketch } from '../shared/projects.js';
 import { createWorkspace, generateSketch, resizeWorkspace, restoreBlocks, saveBlocks, validateBlocks } from './blocks.js';
-import { flashFirmware, identifyChip, openMonitor, parseAddress } from './serial.js';
+import { choosePort, flashFirmware, identifyChip, openMonitor, parseAddress } from './serial.js';
 import { askAI, providers, suggestedCode } from './ai.js';
 import { parseProject, projectStore } from './project-store.js';
 import { serialPlotter } from './plotter.js';
@@ -30,7 +30,6 @@ let workspace;
 let pendingBlocks = null;
 let codeEditor;
 let activeProjectId;
-let port;
 let monitor;
 let busy = false;
 let aiSketch = '';
@@ -178,15 +177,6 @@ function flashSettings(board) {
   const eraseAll = $('erase-flash').checked;
   if (eraseAll && !confirm('Erase ALL flash contents, including settings and saved data, before writing?')) return null;
   return { verify: $('verify-flash').checked, eraseAll, expectedChip: board && chipForBoard(board) };
-}
-
-async function choosePort() {
-  if (port) {
-    const available = await navigator.serial.getPorts();
-    if (available.includes(port)) return port;
-  }
-  port = await navigator.serial.requestPort();
-  return port;
 }
 
 async function flash(device, data, address, settings) {
@@ -384,7 +374,6 @@ $('serial-send').onsubmit = async (event) => {
     message.value = '';
   } catch (error) { appendTerminal(`\n[${error.message}]\n`); }
 };
-navigator.serial?.addEventListener('disconnect', (event) => { if (event.target === port) port = undefined; });
 $('provider').onchange = readProviderSettings;
 $('api-key').onchange = () => {
   const key = $('api-key').value.trim();

@@ -7,7 +7,7 @@ import { eligibleProjects, projectSketch } from '../shared/projects.js';
 import { librarySpec } from '../server/libraries.js';
 import { suggestedCode } from '../src/ai.js';
 import { generateSketch } from '../src/blocks.js';
-import { flashRegions, parseAddress } from '../src/serial.js';
+import { choosePort, flashRegions, parseAddress } from '../src/serial.js';
 import { parseSample } from '../src/plotter.js';
 import { parseProject, projectStore } from '../src/project-store.js';
 
@@ -60,6 +60,15 @@ test('flash addresses are hexadecimal and rejects malformed addresses', () => {
   assert.equal(parseAddress(' 0x0 '), 0);
   assert.equal(parseAddress('10000'), 0x10000);
   for (const value of ['', '-1', '0xW', '0x100000000']) assert.throws(() => parseAddress(value), /flash address/i);
+});
+
+test('serial operations ask again even when the first board is still authorized', async () => {
+  const first = {}, second = {};
+  const choices = [first, second];
+  const serial = { requestPort: async () => choices.shift(), getPorts: async () => [first, second] };
+  assert.equal(await choosePort(serial), first);
+  assert.equal(await choosePort(serial), second);
+  assert.equal(choices.length, 0);
 });
 
 test('no-erase merged flashing writes only the bootloader, partition table and app', () => {
