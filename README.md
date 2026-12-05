@@ -31,11 +31,11 @@ The compiler runs on your machine, accepts local requests only, and is not a san
 ## Put your first project on the board
 
 1. Connect the board and choose its exact profile. Read the wiring and bootloader notes under the dropdown.
-2. Pick a starter project and click **Load into editor**, then confirm the replacement.
+2. Pick a starter project and click **Load into editor**, then confirm the replacement. Or click **Build & flash starter** to flash it directly without changing your editor.
 3. Click **Build & flash**. Pick the USB port that appears after plugging in the board. Wait for the build and flash to finish before unplugging the cable.
 4. If the sketch doesn't start automatically, press the board's **RESET** button once. For a project that prints messages, click **Connect** in the serial monitor at **115200** baud. Close other programs that might be using the same port.
 
-On an **M5Paper**, try **Billiards** first: drag backward anywhere on the table, then release to shoot. Pull farther for more power. Sink all ten balls; tap after clearing the table to rack them again. The e-ink display uses M5GFX's fastest monochrome mode (DU4 on the original M5Paper); expect some ghosting and lower display cadence than on an LCD. On button-based boards, hold the game button to rotate the aim guide and release to shoot.
+Use **Identify USB chip** if you're unsure what ESP32 family is connected. It briefly resets the board, and cannot distinguish products using the same chip; confirm the exact board model yourself.
 
 | Profile | Project controls and notes |
 | --- | --- |
@@ -52,9 +52,20 @@ For **Wi-Fi camera snapshot**, change the example Wi-Fi password in the sketch, 
 ## Make your own code
 
 - **Blocks:** Open the Blocks tab and snap blocks together in the order you want. For example, on the DevKit, add **LED on**, **wait 500 ms**, **LED off**, and another **wait 500 ms**. Click **Generate C++ into editor**, accept the replacement, and build. Blocks repeat inside Arduino's `loop()`; the board profile supplies the wiring. Not all boards have an onboard LED, button, or screen.
-- **Arduino C++:** Paste or type a complete Arduino sketch in the editor. Click **Build & download** for a merged firmware image, or **Build & flash** to send it directly to the board.
+- **Arduino C++:** Paste or type a complete sketch in the Monaco editor (syntax highlighting, find/replace, and a plain-text fallback). Click **Build & download** for a merged image, or **Build & flash** to send it directly to the board. Blocks generate C++; C++ edits and AI suggestions do not convert back into blocks.
+- **Saved projects:** Save the selected board, current C++, and Blockly workspace together. Export a `.forge.json` file for backup or sharing, and open it again with **Import JSON**. Neither exported files nor saved projects include the AI helper key.
+- **Arduino libraries:** Use the library panel to list what's installed or install a trusted library by its exact Library Manager name and optional version. This uses the same local Arduino CLI library directory as the compiler.
 - **AI sketch helper:** Choose OpenAI or Anthropic, enter your own API key, and ask for a sketch or a fix. The key is saved only in this browser's local storage and sent directly to your selected provider along with the prompt and current sketch; it does not go to the Forge compiler. API charges may apply. Review the suggestion before using it on hardware. To remove a saved key, clear the key field and leave it, or clear browser site data.
-- **Existing firmware:** Drop a non-empty `.bin` onto **Flash a .bin**, or use the file picker. Enter the publisher's flash address and click **Flash selected file**. A Forge merged binary starts at **0x0**. An application-only image often starts at **0x10000**, but check the producer's instructions; an incorrect address or board image can overwrite existing firmware.
+- **Existing firmware:** Drop a non-empty `.bin` onto **Flash a .bin**, or use the file picker. Enter the publisher's flash address and click **Flash selected file**. A Forge merged binary starts at **0x0**. An application-only image often starts at **0x10000**, but check the producer's instructions; an incorrect address or board image can overwrite existing firmware. **Verify** compares the image against flash memory. Leave **Erase all flash** off unless you intend to remove settings and other stored data.
+- **Serial plotter:** Print up to four numbers per line, separated by spaces or commas. For named series, use `temperature:23.8 humidity:40`. Text that isn't numeric stays in the serial console.
+
+## Play 8-ball billiards
+
+On the **M5Paper**, choose **2 players** to take turns or **Play CPU**. Drag backward on the table to aim and set power, then release. The dashed line shows the shot direction. Start close to one side of the cue ball for a little side spin. If the other player fouls, tap a clear spot to place the cue ball before shooting. On a button board, tap to start or hold to switch opponent modes; hold the game button to rotate the aim and release to shoot. After a foul, press once to place the cue ball in a safe spot.
+
+The table stays open through the break. After a legal break, the first legal pot establishes solids and stripes. Hit your own group first and pocket a ball or reach a cushion. A scratch or foul gives the other player ball-in-hand. Clear your group before sinking the 8-ball; an early 8-ball or a foul on the 8-ball shot loses. This version has no called pockets, and a pocketed 8-ball on the break is re-spotted.
+
+The simulation runs at 120 fixed steps per second with extra collision substeps on faster shots. The M5Paper renderer paints only changed display regions in fast monochrome DU4 mode, and periodically uses a GC16 cleanup refresh when not shooting. Some ghosting and lower visual cadence than on an LCD are normal. Opponent mode and results are kept in the board's flash preferences.
 
 ## Troubleshooting
 
@@ -67,6 +78,8 @@ For **Wi-Fi camera snapshot**, change the example Wi-Fi password in the sketch, 
 
 Board profiles are in [`shared/boards.js`](shared/boards.js). Add exact board IDs, Arduino FQBNs, and pins there; shared initialization is in [`shared/hardware.js`](shared/hardware.js). Starters are listed in [`shared/projects.js`](shared/projects.js) with their Arduino source in [`firmware/`](firmware/).
 
-- `npm test` checks starter eligibility, Blockly generation, firmware addresses, and AI code extraction.
+- `npm test` checks starter eligibility, Blockly generation, firmware addresses, AI code extraction, project persistence, serial sample parsing, board detection, and library input validation.
+- `npm run test:physics` requires `g++` and exercises the same pure C++ engine used by the Arduino 8-ball sketch. Physics, match rules, and Arduino presentation are separate in [`firmware/billiards/`](firmware/billiards/).
 - `npm run compile:matrix` compiles every applicable board/starter pair with the same merged-binary pipeline used by the server. It can take several minutes and writes [`docs/compile-matrix.md`](docs/compile-matrix.md).
+- GitHub Actions builds the web app, runs the JS and host C++ tests, and compiles the starter matrix.
 - For hot reload, keep `npm start` running and run `npm run dev` in another terminal, then open the URL printed by Vite.

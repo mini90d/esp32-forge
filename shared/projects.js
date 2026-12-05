@@ -1,14 +1,14 @@
 import { hardwareCode } from './hardware.js';
-import { billiards } from '../firmware/billiards.js';
+import { poolEngine, poolInterface, poolPresenter } from '../firmware/billiards/interface.js';
 import { gameDisplay, snake, pong, flappy } from '../firmware/arcade.js';
 import { cameraBase, cameraSerial, cameraWeb } from '../firmware/camera.js';
 
 const projects = [
   {
-    id: 'billiards', name: 'Billiards', kind: 'screen', source: billiards,
+    id: 'billiards', name: '8-ball Billiards', kind: 'screen',
     description: (board) => board.touch
-      ? 'Drag back anywhere on the table, then release to shoot. Longer drag, more power. Sink all ten balls.'
-      : 'Hold the game button to rotate the aim line; release to shoot. Sink all ten balls.',
+      ? 'Choose two players or CPU. Drag back, aim with the guide, then release. After a foul, tap a clear spot for ball-in-hand.'
+      : 'Tap to start the saved mode or hold to switch modes. Hold the game button to rotate the aim line, then release to shoot.',
   },
   {
     id: 'snake', name: 'Snake', kind: 'screen', source: snake,
@@ -38,8 +38,11 @@ export function eligibleProjects(board) {
     .map(({ id, name, description }) => ({ id, name, description: description(board) }));
 }
 
-export function projectSketch(board, id) {
+export async function projectSketch(board, id, loadText) {
   if (!eligibleProjects(board).some((project) => project.id === id)) throw new Error('Project does not support this board.');
   const { source } = projects.find((project) => project.id === id);
+  if (id === 'billiards') {
+    return await poolEngine(loadText) + hardwareCode(board) + gameDisplay + poolPresenter(board) + poolInterface;
+  }
   return (board.camera ? cameraBase : hardwareCode(board) + gameDisplay) + source;
 }

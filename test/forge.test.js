@@ -1,13 +1,18 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import * as Blockly from 'blockly';
-import { boards, boardById } from '../shared/boards.js';
+import { boards, boardById, boardsForChip, pinMap } from '../shared/boards.js';
 import { eligibleProjects, projectSketch } from '../shared/projects.js';
+import { librarySpec } from '../server/libraries.js';
 import { suggestedCode } from '../src/ai.js';
 import { generateSketch } from '../src/blocks.js';
 import { parseAddress } from '../src/serial.js';
+import { parseSample } from '../src/plotter.js';
+import { parseProject, projectStore } from '../src/project-store.js';
 
-test('every board exposes its applicable starter projects only', () => {
+test('every board exposes its applicable starter projects only', async () => {
+  const loadText = (url) => readFile(url, 'utf8');
   assert.equal(new Set(boards.map(({ id }) => id)).size, 7);
   for (const board of boards) {
     const ids = eligibleProjects(board).map(({ id }) => id);
@@ -15,14 +20,17 @@ test('every board exposes its applicable starter projects only', () => {
       ? ['camera-serial', 'camera-web']
       : ['billiards', 'snake', 'pong', 'flappy']);
     for (const id of ids) {
-      assert.match(projectSketch(board, id), /void setup\(/);
-      assert.match(projectSketch(board, id), /void loop\(/);
+      const sketch = await projectSketch(board, id, loadText);
+      assert.match(sketch, /void setup\(/);
+      assert.match(sketch, /void loop\(/);
     }
   }
-  assert.throws(() => projectSketch(boardById('esp32-cam'), 'billiards'), /does not support/);
-  const pool = projectSketch(boardById('m5paper'), 'billiards');
+  await assert.rejects(() => projectSketch(boardById('esp32-cam'), 'billiards', loadText), /does not support/);
+  const pool = await projectSketch(boardById('m5paper'), 'billiards', loadText);
   assert.match(pool, /HAS_TOUCH = true/);
   assert.match(pool, /setEpdMode\(m5gfx::epd_mode_t::epd_fastest\)/);
+  assert.match(pool, /M5\.Display\.setClipRect/);
+  assert.match(pool, /epd_mode_t::epd_quality/);
 });
 
 test('Blockly generates a nested button check and handles active-low LEDs', () => {
@@ -49,4 +57,41 @@ test('flash addresses are hexadecimal and rejects malformed addresses', () => {
 test('only a fenced Arduino code suggestion can be inserted into the editor', () => {
   assert.equal(suggestedCode('Here is a sketch:\n```cpp\nvoid setup() {}\n```\nDone.'), 'void setup() {}');
   assert.equal(suggestedCode('Just an explanation.'), '');
+});
+
+test('local project snapshots retain code, board and blocks but exclude unknown fields', () => {
+  const values = new Map();
+  const storage = { getItem: (key) => values.get(key), setItem: (key, value) => values.set(key, value) };
+  const store = projectStore(storage);
+  const project = { version: 1, name: ' Demo ', boardId: 'm5paper', code: 'void setup() {}', blocks: {}, apiKey: 'excluded' };
+  const entry = store.save(project, 'test-id');
+  assert.deepEqual(parseProject(entry), { version: 1, name: 'Demo', boardId: 'm5paper', code: project.code, blocks: {} });
+  store.save({ ...project, name: 'Revised' }, entry.id);
+  assert.equal(store.list().length, 1);
+  assert.equal(store.list()[0].name, 'Revised');
+  assert.equal(Object.hasOwn(store.list()[0], 'apiKey'), false);
+  assert.throws(() => parseProject({ ...project, boardId: 'unknown' }), /Not a valid/);
+  store.remove(entry.id);
+  assert.deepEqual(store.list(), []);
+});
+
+test('plotter parses numeric and labeled lines while leaving freeform output in the console', () => {
+  assert.deepEqual({ ...parseSample('temp:23.8 humidity=4e1') }, { temp: 23.8, humidity: 40 });
+  assert.deepEqual({ ...parseSample('1, -2') }, { value1: 1, value2: -2 });
+  assert.equal(parseSample('Booting board'), null);
+  assert.equal(parseSample('a:Infinity'), null);
+});
+
+test('chip families narrow profiles without conflating ESP32 board variants', () => {
+  assert.deepEqual(boardsForChip('ESP32-S3').map(({ id }) => id), ['t-embed']);
+  assert.equal(boardsForChip('ESP32').length, 6);
+  assert.match(pinMap(boardById('t-embed')), /LCD GPIOs: SCK 12, MOSI 11/);
+  assert.match(pinMap(boardById('m5stickc-plus')), /GPIO10 \(active low\)/);
+});
+
+test('library installation accepts indexed names and versions, not options or URLs', () => {
+  assert.equal(librarySpec('Adafruit SSD1306', '2.5.15'), 'Adafruit SSD1306@2.5.15');
+  assert.throws(() => librarySpec('--git-url'), /exact Arduino/);
+  assert.throws(() => librarySpec('https://example.com/library.zip'), /exact Arduino/);
+  assert.throws(() => librarySpec('Adafruit GFX Library', '--overwrite'), /Enter a version/);
 });

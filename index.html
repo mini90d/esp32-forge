@@ -24,12 +24,15 @@
             <label for="board">Board profile</label>
             <select id="board"></select>
             <p id="board-notes" class="muted"></p>
+            <p id="pin-map" class="muted"></p>
+            <button id="detect-board" class="secondary">Identify USB chip</button>
           </section>
           <section class="card">
             <h2>Starter projects</h2>
             <label for="project">Project</label>
             <select id="project"></select>
             <button id="load-project" class="secondary">Load into editor</button>
+            <button id="flash-project">Build &amp; flash starter</button>
             <p id="project-notes" class="muted"></p>
           </section>
           <section class="card">
@@ -42,10 +45,28 @@
             <label for="address">Flash address (hex)</label>
             <input id="address" value="0x0" spellcheck="false">
             <p class="muted">Use 0x0 for a Forge merged image. For other files, follow the firmware publisher's instructions.</p>
+            <label class="check"><input id="verify-flash" type="checkbox" checked> Verify flash after writing</label>
+            <label class="check"><input id="erase-flash" type="checkbox"> Erase all flash before writing</label>
             <button id="flash-file">Flash selected file</button>
           </section>
         </aside>
         <div class="work">
+          <details class="card">
+            <summary>Saved projects</summary>
+            <p class="muted">Save the board, C++ sketch, and blocks locally, or export them to a file. API keys are never included.</p>
+            <div class="form-row">
+              <label>Project name <input id="project-name" maxlength="80" value="My ESP32 project"></label>
+              <label>Saved in this browser <select id="saved-project"></select></label>
+            </div>
+            <div class="actions">
+              <button id="save-project">Save project</button>
+              <button id="save-copy" class="secondary">Save a copy</button>
+              <button id="restore-project" class="secondary">Open saved</button>
+              <button id="delete-project" class="secondary">Delete saved</button>
+              <button id="export-project" class="secondary">Export JSON</button>
+              <label class="import-project">Import JSON <input id="import-project" type="file" accept=".json,application/json"></label>
+            </div>
+          </details>
           <section class="card editor">
             <h2>2. Make your sketch</h2>
             <div class="tabs" aria-label="Editor view">
@@ -53,6 +74,7 @@
               <button id="show-blocks" class="tab" aria-pressed="false">Blocks</button>
             </div>
             <div id="code-view">
+              <div id="monaco" hidden></div>
               <textarea id="code" aria-label="Arduino C++ sketch" spellcheck="false"></textarea>
             </div>
             <div id="blocks-view" hidden>
@@ -82,6 +104,18 @@
             </div>
             <pre id="ai-output" aria-live="polite"></pre>
           </details>
+          <details id="libraries" class="card">
+            <summary>Arduino libraries</summary>
+            <p class="muted">Install a trusted library by its exact Arduino Library Manager name. Installed libraries are shared with Arduino CLI on this computer.</p>
+            <form id="install-library" class="form-row">
+              <label>Name <input id="library-name" maxlength="100" placeholder="Adafruit SSD1306" required></label>
+              <label>Version (optional) <input id="library-version" maxlength="40" placeholder="2.5.15"></label>
+              <button id="library-install">Install library</button>
+              <button id="refresh-libraries" type="button" class="secondary">Refresh list</button>
+            </form>
+            <p id="library-status" class="muted" role="status"></p>
+            <ul id="library-list"></ul>
+          </details>
           <section class="card">
             <h2>3. Serial monitor</h2>
             <div class="actions">
@@ -94,6 +128,12 @@
               <input id="serial-message" aria-label="Serial message" placeholder="Message (sends a newline)">
               <button id="send" class="secondary" disabled>Send</button>
             </form>
+            <details id="plot-details">
+              <summary>Serial plotter</summary>
+              <p class="muted">Print up to four numbers per line, e.g. <code>23.8,40</code> or <code>temp:23.8 humidity:40</code>.</p>
+              <canvas id="plot" width="720" height="175" aria-label="Chart of recent serial readings"></canvas>
+              <div id="plot-legend" class="muted"></div>
+            </details>
           </section>
         </div>
       </div>

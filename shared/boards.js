@@ -12,6 +12,7 @@ export const boards = [
   },
   {
     id: 't-embed', name: 'LilyGO T-Embed', fqbn: 'esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=16M,PSRAM=opi',
+    chip: 'ESP32-S3',
     driver: 'st7789', led: null, button: 0, screen: '320 × 170',
     tft: { width: 170, height: 320, sck: 12, mosi: 11, cs: 10, dc: 13, reset: 9, backlight: 15, power: 46 },
     notes: 'Original ESP32-S3 T-Embed (not the CC1101 model). Press the rotary knob to play.',
@@ -39,3 +40,18 @@ export const boards = [
 ];
 
 export const boardById = (id) => boards.find((board) => board.id === id);
+export const chipForBoard = (board) => board.chip || 'ESP32';
+export const boardsForChip = (chip) => boards.filter((board) => chipForBoard(board) === chip);
+
+export function pinMap(board) {
+  const pins = [];
+  if (Number.isInteger(board.led)) pins.push(`LED GPIO${board.led}${board.ledActiveLow ? ' (active low)' : ''}`);
+  if (Number.isInteger(board.button)) pins.push(`Button GPIO${board.button}`);
+  else if (board.button) pins.push(`Button ${board.button}`);
+  if (board.driver === 'oled') pins.push('OLED SDA GPIO21 / SCL GPIO22');
+  if (board.tft) {
+    const { sck, mosi, cs, dc, reset, backlight } = board.tft;
+    pins.push(`LCD GPIOs: SCK ${sck}, MOSI ${mosi}, CS ${cs}, DC ${dc}, RST ${reset}, BL ${backlight}`);
+  }
+  return pins.join(' · ');
+}

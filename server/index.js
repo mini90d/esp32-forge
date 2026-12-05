@@ -2,10 +2,11 @@ import express from 'express';
 import { fileURLToPath } from 'node:url';
 import { boardById } from '../shared/boards.js';
 import { compileError, compileSketch } from './compile.js';
+import { installedLibraries, installLibrary, librarySpec } from './libraries.js';
 
 const app = express();
 const port = Number(process.env.PORT || 3001);
-let compiling = false;
+let arduinoBusy = false;
 
 app.use('/api', (req, res, next) => {
   const localHost = /^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.get('host') || '');
@@ -23,15 +24,36 @@ app.post('/api/compile', express.json({ limit: '128kb' }), async (req, res) => {
   if (!board || typeof code !== 'string' || !code.trim()) {
     return res.status(400).json({ error: 'Choose a supported board and enter an Arduino sketch.' });
   }
-  if (compiling) return res.status(429).json({ error: 'The compiler is busy. Try again shortly.' });
-  compiling = true;
+  if (arduinoBusy) return res.status(429).json({ error: 'Arduino CLI is busy. Try again shortly.' });
+  arduinoBusy = true;
   try {
     const image = await compileSketch(board, code);
     res.attachment(`${board.id}-merged.bin`).send(image);
   } catch (error) {
     res.status(422).json({ error: compileError(error) });
   } finally {
-    compiling = false;
+    arduinoBusy = false;
+  }
+});
+
+app.get('/api/libraries', async (req, res) => {
+  try { res.json(await installedLibraries()); }
+  catch (error) { res.status(500).json({ error: compileError(error) }); }
+});
+
+app.post('/api/libraries', express.json({ limit: '4kb' }), async (req, res) => {
+  let library;
+  try { library = librarySpec(req.body?.name?.trim?.(), req.body?.version?.trim?.()); }
+  catch (error) { return res.status(400).json({ error: error.message }); }
+  if (arduinoBusy) return res.status(429).json({ error: 'Arduino CLI is busy. Try again shortly.' });
+  arduinoBusy = true;
+  try {
+    await installLibrary(library);
+    res.json({ installed: library });
+  } catch (error) {
+    res.status(422).json({ error: compileError(error) });
+  } finally {
+    arduinoBusy = false;
   }
 });
 

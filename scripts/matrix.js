@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { compileError, withSketchCompiler } from '../server/compile.js';
 import { boards } from '../shared/boards.js';
 import { eligibleProjects, projectSketch } from '../shared/projects.js';
@@ -15,7 +15,7 @@ for (const board of boards) {
     for (const project of eligibleProjects(board)) {
       let result;
       try {
-        const image = await compile(board, projectSketch(board, project.id));
+        const image = await compile(board, await projectSketch(board, project.id, (url) => readFile(url, 'utf8')));
         result = { bytes: image.byteLength };
       } catch (error) {
         result = { error: compileError(error) };

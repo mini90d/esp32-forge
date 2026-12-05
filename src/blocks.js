@@ -29,6 +29,20 @@ export function resizeWorkspace(workspace) {
   Blockly.svgResize(workspace);
 }
 
+export const saveBlocks = (workspace) => Blockly.serialization.workspaces.save(workspace);
+
+export function restoreBlocks(workspace, blocks) {
+  if (blocks) Blockly.serialization.workspaces.load(blocks, workspace);
+  else workspace.clear();
+}
+
+export function validateBlocks(blocks) {
+  if (!blocks) return;
+  const workspace = new Blockly.Workspace();
+  try { restoreBlocks(workspace, blocks); }
+  finally { workspace.dispose(); }
+}
+
 export function generateSketch(board, workspace) {
   const generator = new Blockly.CodeGenerator('Arduino C++');
   generator.scrub_ = (block, code, thisOnly) => code + (thisOnly ? '' : generator.blockToCode(block.getNextBlock()));
