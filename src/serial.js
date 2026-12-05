@@ -38,6 +38,8 @@ export function identifyChip(port, write) {
 }
 
 const partitionAddress = 0x8000;
+const defaultAppAddress = 0x10000;
+const imageMagic = 0xe9;
 const sectorSize = 0x1000;
 const tableEnd = partitionAddress + 0xc00;
 const md5 = (bytes) => SparkMD5.ArrayBuffer.hash(
@@ -72,27 +74,69 @@ function readPartitions(data) {
     const primaryMetadata = subtype === 0 && (type === 2 || type === 3);
     if (!size || end > 0x100000000 || start % (type === 0 ? 0x10000 : sectorSize) ||
         (!primaryMetadata && start < partitionAddress + sectorSize)) return null;
-    partitions.push({ start, end, keep: type === 1 && (subtype === 2 || subtype === 4) });
+    partitions.push({ start, end, type, subtype });
   }
   return null;
 }
 
-export function flashRegions(data, address, eraseAll) {
+async function appImageEnd(data, start, limit, flashAddress) {
+  const fail = (reason) => {
+    throw new Error(`Invalid ESP app at 0x${flashAddress.toString(16)}: ${reason}. No firmware was written.`);
+  };
+  const bytes = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  if (data[start] !== imageMagic) fail('bad image magic');
+  const segmentCount = data[start + 1];
+  const hashAppended = data[start + 23];
+  let cursor = start + 24;
+  if (cursor > limit) fail('truncated image header');
+  if (!segmentCount || segmentCount > 16 || hashAppended > 1) fail('malformed image header');
+  let checksum = 0xef;
+  for (let i = 0; i < segmentCount; i++) {
+    if (cursor + 8 > limit) fail('truncated segment header');
+    const size = bytes.getUint32(cursor + 4, true);
+    cursor += 8;
+    const end = cursor + size;
+    if (end > limit) fail('segment exceeds the file or partition');
+    for (; cursor < end; cursor++) checksum ^= data[cursor];
+  }
+  const checksumEnd = start + (Math.floor((cursor - start) / 16) + 1) * 16;
+  const end = checksumEnd + (hashAppended ? 32 : 0);
+  if (end > limit) fail('truncated checksum or SHA-256 digest');
+  if (data[checksumEnd - 1] !== checksum) fail('checksum mismatch');
+  if (hashAppended) {
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data.subarray(start, checksumEnd)));
+    if (!digest.every((byte, i) => byte === data[checksumEnd + i])) fail('SHA-256 digest mismatch');
+  }
+  return end;
+}
+
+export async function flashRegions(data, address, eraseAll, bootloaderAddress = 0x1000) {
   const raw = [{ data, address }];
-  if (eraseAll || address !== 0) return raw;
-  const partitions = readPartitions(data);
-  if (!partitions) return raw;
+  if (eraseAll) return raw;
+  const partitions = address === 0 ? readPartitions(data) : null;
+  if (!partitions) {
+    const appOffset = defaultAppAddress - address;
+    if (appOffset >= 0 && data[appOffset] === imageMagic) {
+      await appImageEnd(data, appOffset, data.length, defaultAppAddress);
+    }
+    return raw;
+  }
 
   const regions = [];
-  let cursor = 0;
-  for (const { start, end, keep } of partitions) {
+  const bootloader = data.subarray(bootloaderAddress, partitionAddress);
+  if (bootloader.some((byte) => byte !== 0xff)) regions.push({ address: bootloaderAddress, data: bootloader });
+  regions.push({ address: partitionAddress, data: data.subarray(partitionAddress, partitionAddress + sectorSize) });
+  for (const { start, end, type, subtype } of partitions) {
     if (start >= data.length) break;
-    if (!keep) continue;
-    if (cursor < start) regions.push({ address: cursor, data: data.subarray(cursor, start) });
-    // A sector erase would also touch any NVS bytes in its last sector.
-    cursor = Math.ceil(end / sectorSize) * sectorSize;
+    const limit = Math.min(end, data.length);
+    if (type === 0) {
+      if (data.subarray(start, limit).every((byte) => byte === 0xff)) continue;
+      const appEnd = await appImageEnd(data, start, limit, start);
+      regions.push({ address: start, data: data.subarray(start, appEnd) });
+    } else if (type === 1 && subtype === 0) {
+      regions.push({ address: start, data: data.subarray(start, limit) });
+    }
   }
-  if (cursor < data.length) regions.push({ address: cursor, data: data.subarray(cursor) });
   return regions;
 }
 
@@ -101,8 +145,8 @@ export async function flashFirmware(port, data, address, write, progress, { veri
     if (expectedChip && chip !== expectedChip) {
       throw new Error(`Connected chip is ${chip}; the selected board requires ${expectedChip}. No firmware was written.`);
     }
-    const fileArray = flashRegions(data, address, eraseAll);
-    if (!loader.IS_STUB && fileArray[0].data.length !== data.length) {
+    const fileArray = await flashRegions(data, address, eraseAll, loader.chip.BOOTLOADER_FLASH_OFFSET);
+    if (!loader.IS_STUB && fileArray[0].data !== data) {
       throw new Error('The flash stub is required to preserve data when writing a merged image.');
     }
     await loader.writeFlash({

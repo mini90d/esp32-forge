@@ -126,11 +126,16 @@ function simulateFlash(t, memory) {
   return verified;
 }
 
-function setEspImage(image, address, marker) {
+function setEspImage(image, address, marker, hashAppended = false) {
+  image.fill(0, address, address + 64);
   image.set([0xe9, 1], address);
-  image[address + 23] = 0;
+  image[address + 23] = Number(hashAppended);
   new DataView(image.buffer).setUint32(address + 28, 16, true);
   image[address + 32] = marker;
+  image[address + 63] = 0xef ^ marker;
+  if (hashAppended) {
+    image.set(createHash('sha256').update(image.subarray(address, address + 64)).digest(), address + 64);
+  }
 }
 
 test('factory flash writes and verifies recovery and main apps while preserving NVS and its keys', async (t) => {
@@ -140,14 +145,60 @@ test('factory flash writes and verifies recovery and main apps while preserving 
   ]);
   setEspImage(image, 0x1000, 1);
   setEspImage(image, 0x10000, 2);
-  setEspImage(image, 0xe0000, 3);
+  setEspImage(image, 0xe0000, 3, true);
   const memory = new Uint8Array(image.length).fill(0xa5);
   const verified = simulateFlash(t, memory);
   await flashFirmware({ getInfo: () => ({}) }, image, 0, () => {}, () => {}, { verify: true });
-  assert.deepEqual(verified, [[0, 0x9000], [0xe000, image.length - 0xe000]]);
-  assert.deepEqual(memory.subarray(0, 0x9000), image.subarray(0, 0x9000));
+  assert.deepEqual(verified, [[0x1000, 0x7000], [0x8000, 0x1000], [0xe000, 0x2000], [0x10000, 64], [0xe0000, 96]]);
+  assert.deepEqual(memory.subarray(0x1000, 0x9000), image.subarray(0x1000, 0x9000));
   assert.ok(memory.subarray(0x9000, 0xe000).every((byte) => byte === 0xa5));
-  assert.deepEqual(memory.subarray(0xe000), image.subarray(0xe000));
+  for (const [start, length] of [[0xe000, 0x2000], [0x10000, 64], [0xe0000, 96]]) {
+    assert.deepEqual(memory.subarray(start, start + length), image.subarray(start, start + length));
+  }
+  assert.equal(memory[0x11000], 0xa5);
+});
+
+test('full-flash padding does not overwrite filesystems, crash dumps, or a blank OTA slot', async (t) => {
+  const image = makeMergedImage(0x70000, [
+    [1, 2, 0x9000, 0x5000], [1, 0, 0xe000, 0x2000], [0, 0x10, 0x10000, 0x20000],
+    [0, 0x11, 0x30000, 0x20000], [1, 0x82, 0x50000, 0x1000], [1, 0x83, 0x51000, 0x1000],
+    [1, 0x81, 0x52000, 0x1000], [1, 3, 0x53000, 0x1000],
+  ]);
+  setEspImage(image, 0x1000, 1);
+  setEspImage(image, 0x10000, 2);
+  const memory = new Uint8Array(image.length).fill(0xa5);
+  const verified = simulateFlash(t, memory);
+  await flashFirmware({ getInfo: () => ({}) }, image, 0, () => {}, () => {}, { verify: true });
+  assert.deepEqual(verified, [[0x1000, 0x7000], [0x8000, 0x1000], [0xe000, 0x2000], [0x10000, 64]]);
+  assert.ok(memory.subarray(0x11000).every((byte) => byte === 0xa5));
+});
+
+test('a truncated later app aborts before any write even if the earlier app is valid', async (t) => {
+  const image = makeMergedImage(0x30000, [[0, 0, 0x10000, 0x10000], [0, 0x10, 0x20000, 0x10000]]);
+  setEspImage(image, 0x1000, 1);
+  setEspImage(image, 0x10000, 2);
+  setEspImage(image, 0x20000, 3, true);
+  const write = t.mock.method(ESPLoader.prototype, 'writeFlash', async () => {});
+  t.mock.method(ESPLoader.prototype, 'main', async function () {
+    this.chip = { CHIP_NAME: 'ESP32', BOOTLOADER_FLASH_OFFSET: 0x1000 };
+    this.IS_STUB = true;
+  });
+  await assert.rejects(
+    flashFirmware({ getInfo: () => ({}) }, image.subarray(0, 0x20050), 0, () => {}, () => {}, { verify: true }),
+    /Invalid ESP app at 0x20000: truncated checksum or SHA-256 digest. No firmware was written/,
+  );
+  assert.equal(write.mock.callCount(), 0);
+  const oversized = image.slice();
+  new DataView(oversized.buffer).setUint32(0x2001c, 0x10000, true);
+  await assert.rejects(flashRegions(oversized, 0, false), /segment exceeds the file or partition/);
+  const badMagic = image.slice();
+  badMagic[0x20000] = 0xff;
+  await assert.rejects(flashRegions(badMagic, 0, false), /bad image magic/);
+  image[0x20020] ^= 1;
+  await assert.rejects(flashRegions(image, 0, false), /checksum mismatch/);
+  image[0x20020] ^= 1;
+  image[0x20040] ^= 1;
+  await assert.rejects(flashRegions(image, 0, false), /SHA-256 digest mismatch/);
 });
 
 function setOtaSequence(image, address, sequence) {
@@ -172,20 +223,28 @@ test('writing a new sketch replaces the valid selector for the previously active
   assert.deepEqual(memory.subarray(0xe000, 0x10000), image.subarray(0xe000, 0x10000));
   assert.equal(memory[0x10020], 2);
   assert.equal(memory[0x30020], 3);
-  assert.deepEqual(verified, [[0, 0x9000], [0xe000, image.length - 0xe000]]);
+  assert.deepEqual(verified, [[0x1000, 0x7000], [0x8000, 0x1000], [0xe000, 0x2000], [0x10000, 64]]);
 });
 
-test('raw writes are used with erase, nonzero offsets, or an absent or invalid table', () => {
+test('raw writes are used with erase, nonzero offsets, or an absent or invalid table', async () => {
   const image = makeMergedImage(0x10000, [[1, 2, 0x9000, 0x5000]]);
-  assert.equal(flashRegions(image, 0, false).length, 2);
-  assert.deepEqual(flashRegions(image, 0, true), [{ address: 0, data: image }]);
-  assert.deepEqual(flashRegions(image, 0x10000, false), [{ address: 0x10000, data: image }]);
+  assert.deepEqual(await flashRegions(image, 0, false), [{ address: 0x8000, data: image.subarray(0x8000, 0x9000) }]);
+  assert.deepEqual(await flashRegions(image, 0, true), [{ address: 0, data: image }]);
+  assert.deepEqual(await flashRegions(image, 0x10000, false), [{ address: 0x10000, data: image }]);
   const truncated = image.subarray(0, 0x801f);
-  assert.deepEqual(flashRegions(truncated, 0, false), [{ address: 0, data: truncated }]);
+  assert.deepEqual(await flashRegions(truncated, 0, false), [{ address: 0, data: truncated }]);
   image[0x8030] ^= 1;
-  assert.deepEqual(flashRegions(image, 0, false), [{ address: 0, data: image }]);
+  assert.deepEqual(await flashRegions(image, 0, false), [{ address: 0, data: image }]);
   image.fill(0xff);
-  assert.deepEqual(flashRegions(image, 0, false), [{ address: 0, data: image }]);
+  assert.deepEqual(await flashRegions(image, 0, false), [{ address: 0, data: image }]);
+});
+
+test('contiguous fallback still rejects a truncated ESP app headed at 0x10000', async () => {
+  const image = new Uint8Array(0x10100).fill(0xff);
+  setEspImage(image, 0x10000, 2);
+  assert.deepEqual(await flashRegions(image, 0, false), [{ address: 0, data: image }]);
+  await assert.rejects(flashRegions(image.subarray(0, 0x1003f), 0, false), /Invalid ESP app at 0x10000: truncated/);
+  await assert.rejects(flashRegions(image.subarray(0x10000, 0x1003f), 0x10000, false), /Invalid ESP app at 0x10000: truncated/);
 });
 
 test('only a fenced Arduino code suggestion can be inserted into the editor', () => {
