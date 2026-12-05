@@ -2,7 +2,7 @@ import './style.css';
 import { boards, boardById, boardsForChip, chipForBoard, pinMap } from '../shared/boards.js';
 import { eligibleProjects, projectSketch } from '../shared/projects.js';
 import { createWorkspace, generateSketch, resizeWorkspace, restoreBlocks, saveBlocks, validateBlocks } from './blocks.js';
-import { choosePort, flashFirmware, identifyChip, openMonitor, parseAddress } from './serial.js';
+import { choosePort, firmwareSelection, flashFirmware, identifyChip, openMonitor, parseAddress } from './serial.js';
 import { askAI, providers, suggestedCode } from './ai.js';
 import { parseProject, projectStore } from './project-store.js';
 import { serialPlotter } from './plotter.js';
@@ -53,12 +53,12 @@ function syncControls() {
 
 function selectFile(file) {
   if (!file) return;
-  if (!/\.bin$/i.test(file.name) || !file.size) {
+  selectedFile = firmwareSelection(file);
+  $('file-name').textContent = selectedFile?.name || 'No firmware selected';
+  if (!selectedFile) {
+    $('binary').value = '';
     report('Choose a non-empty .bin firmware file.');
-    return;
   }
-  selectedFile = file;
-  $('file-name').textContent = file.name;
   syncControls();
 }
 

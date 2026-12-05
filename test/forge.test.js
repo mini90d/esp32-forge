@@ -7,7 +7,7 @@ import { eligibleProjects, projectSketch } from '../shared/projects.js';
 import { librarySpec } from '../server/libraries.js';
 import { suggestedCode } from '../src/ai.js';
 import { generateSketch } from '../src/blocks.js';
-import { choosePort, flashRegions, parseAddress } from '../src/serial.js';
+import { choosePort, firmwareSelection, flashRegions, parseAddress } from '../src/serial.js';
 import { parseSample } from '../src/plotter.js';
 import { parseProject, projectStore } from '../src/project-store.js';
 
@@ -69,6 +69,13 @@ test('serial operations ask again even when the first board is still authorized'
   assert.equal(await choosePort(serial), first);
   assert.equal(await choosePort(serial), second);
   assert.equal(choices.length, 0);
+});
+
+test('only non-empty .bin files can be armed for flashing', () => {
+  const file = { name: 'old.BIN', size: 10 };
+  assert.equal(firmwareSelection(file), file);
+  assert.equal(firmwareSelection({ name: 'wrong.txt', size: 10 }), undefined);
+  assert.equal(firmwareSelection({ name: 'empty.bin', size: 0 }), undefined);
 });
 
 test('no-erase merged flashing writes only the bootloader, partition table and app', () => {
