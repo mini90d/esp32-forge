@@ -42,12 +42,17 @@ void loop() {
 export const cameraWeb = String.raw`
 #include <WiFi.h>
 #include <WebServer.h>
+#include <esp_random.h>
 
-// Change the password before using this example around other people.
 const char *ssid = "ESP32-Forge-Camera";
-const char *password = "forge-camera";
+char password[25];
 WebServer server(80);
 bool ready;
+
+void printCameraAccess() {
+  Serial.printf("Wi-Fi network: %s\nWi-Fi password: %s\nOpen http://", ssid, password);
+  Serial.println(WiFi.softAPIP());
+}
 
 void snapshot() {
   camera_fb_t *frame = esp_camera_fb_get();
@@ -60,7 +65,16 @@ void snapshot() {
 void setup() {
   Serial.begin(115200);
   if (!startCamera()) return;
-  WiFi.mode(WIFI_AP);
+  if (!WiFi.mode(WIFI_AP)) { Serial.println("Could not enable camera Wi-Fi"); return; }
+  // Wi-Fi is active so the ESP32 RNG has a hardware entropy source.
+  uint8_t entropy[12];
+  esp_fill_random(entropy, sizeof(entropy));
+  const char hex[] = "0123456789abcdef";
+  for (size_t i = 0; i < sizeof(entropy); ++i) {
+    password[2 * i] = hex[entropy[i] >> 4];
+    password[2 * i + 1] = hex[entropy[i] & 15];
+  }
+  password[sizeof(password) - 1] = '\0';
   if (!WiFi.softAP(ssid, password)) { Serial.println("Could not start camera Wi-Fi"); return; }
   server.on("/", []() {
     server.send(200, "text/html", "<meta name=viewport content='width=device-width,initial-scale=1'><h1>ESP32 Forge Camera</h1><p>Refresh for a new photo.</p><img src='/snapshot.jpg' style='max-width:100%'>");
@@ -68,8 +82,13 @@ void setup() {
   server.on("/snapshot.jpg", snapshot);
   server.begin();
   ready = true;
-  Serial.print("Join the camera Wi-Fi and open http://");
-  Serial.println(WiFi.softAPIP());
+  printCameraAccess();
 }
-void loop() { if (ready) server.handleClient(); delay(2); }
+void loop() {
+  if (ready) {
+    server.handleClient();
+    if (Serial.available() && Serial.read() == '?') printCameraAccess();
+  }
+  delay(2);
+}
 `;

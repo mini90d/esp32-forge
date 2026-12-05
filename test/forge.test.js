@@ -48,6 +48,14 @@ test('Blockly generates a nested button check and handles active-low LEDs', () =
   }
 });
 
+test('the direct-flash camera sketch generates its AP password and can print it after startup', async () => {
+  const sketch = await projectSketch(boardById('esp32-cam'), 'camera-web');
+  assert.doesNotMatch(sketch, /forge-camera|password\s*=\s*"/);
+  assert.match(sketch, /WiFi\.mode\(WIFI_AP\)[\s\S]*esp_fill_random\(entropy, sizeof\(entropy\)\)[\s\S]*WiFi\.softAP\(ssid, password\)/);
+  assert.match(sketch, /Serial\.read\(\) == '\?'\) printCameraAccess\(\)/);
+  assert.match(sketch, /Serial\.printf\("Wi-Fi network: %s\\nWi-Fi password: %s\\nOpen http:\/\/", ssid, password\)/);
+});
+
 test('flash addresses are hexadecimal and rejects malformed addresses', () => {
   assert.equal(parseAddress(' 0x0 '), 0);
   assert.equal(parseAddress('10000'), 0x10000);

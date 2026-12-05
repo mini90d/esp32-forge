@@ -28,7 +28,7 @@ const projects = [
   },
   {
     id: 'camera-web', name: 'Wi-Fi camera snapshot', kind: 'camera', source: cameraWeb,
-    description: () => 'Join the camera’s local Wi-Fi and open the address printed in Serial. Change the example Wi-Fi password in the sketch.',
+    description: () => 'Open the serial monitor at 115200 baud and send ? to see the Wi-Fi password and camera URL. A new password is generated on each boot.',
   },
 ];
 

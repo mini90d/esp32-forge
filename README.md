@@ -47,7 +47,7 @@ Use **Identify USB chip** if you're unsure what ESP32 family is connected. It br
 | M5Paper | Original M5Paper; use touch. |
 | ESP32-CAM | AI Thinker board; use a USB programmer. If manual boot mode is needed, hold GPIO0 low while resetting to flash, then release it and reset to run. Camera projects replace arcade games on this profile. |
 
-For **Wi-Fi camera snapshot**, change the example Wi-Fi password in the sketch, flash the board, connect your computer to the camera's Wi-Fi, and open the local URL printed in the serial monitor. This is a private local access point, not an internet stream.
+For **Wi-Fi camera snapshot**, flash the board, open the serial monitor at 115200 baud, and send `?` to see the network, password, and URL. The camera generates a new password on each boot. Join its Wi-Fi and open the printed URL. This is a private local access point, not an internet stream.
 
 ## Make your own code
 
