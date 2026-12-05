@@ -166,13 +166,31 @@ test('factory flash writes and verifies recovery and main apps while preserving 
   const memory = new Uint8Array(image.length).fill(0xa5);
   const verified = simulateFlash(t, memory);
   await flashFirmware({ getInfo: () => ({}) }, image, 0, () => {}, () => {}, { verify: true });
-  assert.deepEqual(verified, [[0x1000, 0x7000], [0x8000, 0x1000], [0xe000, 0x2000], [0x10000, 64], [0xe0000, 96]]);
+  assert.deepEqual(verified, [[0x1000, 0x7000], [0x8000, 0x1000], [0xe000, 0x2000], [0x10000, 0x1000], [0xe0000, 0x1000]]);
   assert.deepEqual(memory.subarray(0x1000, 0x9000), image.subarray(0x1000, 0x9000));
   assert.ok(memory.subarray(0x9000, 0xe000).every((byte) => byte === 0xa5));
   for (const [start, length] of [[0xe000, 0x2000], [0x10000, 64], [0xe0000, 96]]) {
     assert.deepEqual(memory.subarray(start, start + length), image.subarray(start, start + length));
   }
   assert.equal(memory[0x11000], 0xa5);
+});
+
+test('no-erase flashing writes and verifies an app signature trailer beyond the image digest', async (t) => {
+  const image = makeMergedImage(0x14000, [[0, 0, 0x10000, 0x3000], [1, 0x82, 0x13000, 0x1000]]);
+  setEspImage(image, 0x10000, 2, true);
+  const signature = Uint8Array.of(0xe7, 0x12, 0x34);
+  image.set(signature, 0x11000);
+  image[0x13000] = 0x33;
+  const memory = new Uint8Array(image.length).fill(0xa5);
+  const verified = simulateFlash(t, memory);
+  await flashFirmware({ getInfo: () => ({}) }, image, 0, () => {}, () => {}, { verify: true });
+  assert.deepEqual(verified, [[0x8000, 0x1000], [0x10000, 0x2000]]);
+  assert.deepEqual(memory.subarray(0x11000, 0x11003), signature);
+  assert.ok(memory.subarray(0x12000).every((byte) => byte === 0xa5));
+  const shortImage = image.subarray(0, 0x11003);
+  assert.deepEqual((await flashRegions(shortImage, 0, false)).at(-1), {
+    address: 0x10000, data: shortImage.subarray(0x10000),
+  });
 });
 
 test('full-flash padding does not overwrite filesystems, crash dumps, or a blank OTA slot', async (t) => {
@@ -186,7 +204,7 @@ test('full-flash padding does not overwrite filesystems, crash dumps, or a blank
   const memory = new Uint8Array(image.length).fill(0xa5);
   const verified = simulateFlash(t, memory);
   await flashFirmware({ getInfo: () => ({}) }, image, 0, () => {}, () => {}, { verify: true });
-  assert.deepEqual(verified, [[0x1000, 0x7000], [0x8000, 0x1000], [0xe000, 0x2000], [0x10000, 64]]);
+  assert.deepEqual(verified, [[0x1000, 0x7000], [0x8000, 0x1000], [0xe000, 0x2000], [0x10000, 0x1000]]);
   assert.ok(memory.subarray(0x11000).every((byte) => byte === 0xa5));
 });
 
@@ -240,7 +258,7 @@ test('writing a new sketch replaces the valid selector for the previously active
   assert.deepEqual(memory.subarray(0xe000, 0x10000), image.subarray(0xe000, 0x10000));
   assert.equal(memory[0x10020], 2);
   assert.equal(memory[0x30020], 3);
-  assert.deepEqual(verified, [[0x1000, 0x7000], [0x8000, 0x1000], [0xe000, 0x2000], [0x10000, 64]]);
+  assert.deepEqual(verified, [[0x1000, 0x7000], [0x8000, 0x1000], [0xe000, 0x2000], [0x10000, 0x1000]]);
 });
 
 test('raw writes are used with erase, nonzero offsets, or an absent or invalid table', async () => {

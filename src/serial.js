@@ -139,9 +139,12 @@ export async function flashRegions(data, address, eraseAll, bootloaderAddress = 
     if (start >= data.length) break;
     const limit = Math.min(end, data.length);
     if (type === 0) {
-      if (data.subarray(start, limit).every((byte) => byte === 0xff)) continue;
+      let payloadEnd = limit;
+      while (payloadEnd > start && data[payloadEnd - 1] === 0xff) payloadEnd--;
+      if (payloadEnd === start) continue;
       const appEnd = await appImageEnd(data, start, limit, start);
-      regions.push({ address: start, data: data.subarray(start, appEnd) });
+      const writeEnd = Math.min(limit, Math.max(appEnd, Math.ceil(payloadEnd / sectorSize) * sectorSize));
+      regions.push({ address: start, data: data.subarray(start, writeEnd) });
     } else if (type === 1 && subtype === 0) {
       regions.push({ address: start, data: data.subarray(start, limit) });
     }
