@@ -10,7 +10,7 @@ import { eligibleProjects, projectSketch } from '../shared/projects.js';
 import { librarySpec } from '../server/libraries.js';
 import { suggestedCode } from '../src/ai.js';
 import { generateSketch } from '../src/blocks.js';
-import { choosePort, firmwareSelection, flashFirmware, flashRegions, parseAddress } from '../src/serial.js';
+import { chooseFlashPort, choosePort, firmwareSelection, flashFirmware, flashRegions, parseAddress } from '../src/serial.js';
 import { parseSample } from '../src/plotter.js';
 import { parseProject, projectStore } from '../src/project-store.js';
 
@@ -72,6 +72,23 @@ test('serial operations ask again even when the first board is still authorized'
   assert.equal(await choosePort(serial), first);
   assert.equal(await choosePort(serial), second);
   assert.equal(choices.length, 0);
+});
+
+test('flashing requests permission immediately, then warns about erasing only if requested', async () => {
+  const device = {};
+  const choices = [];
+  let select;
+  const serial = { requestPort: () => { choices.push('port'); return new Promise((resolve) => { select = resolve; }); } };
+  const confirmErase = () => { choices.push('confirm'); return false; };
+  const cancelled = chooseFlashPort({ eraseAll: true }, serial, confirmErase);
+  assert.deepEqual(choices, ['port']);
+  select(device);
+  assert.equal(await cancelled, undefined);
+  assert.deepEqual(choices, ['port', 'confirm']);
+  const nonDestructive = chooseFlashPort({ eraseAll: false }, serial, confirmErase);
+  select(device);
+  assert.equal(await nonDestructive, device);
+  assert.deepEqual(choices, ['port', 'confirm', 'port']);
 });
 
 test('only non-empty .bin files can be armed for flashing', () => {

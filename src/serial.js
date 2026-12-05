@@ -5,6 +5,15 @@ export function choosePort(serial = navigator.serial) {
   return serial.requestPort();
 }
 
+export async function chooseFlashPort(
+  { eraseAll }, serial = navigator.serial,
+  confirmErase = () => confirm('Erase ALL flash contents, including settings and saved data, before writing?'),
+) {
+  const device = await choosePort(serial);
+  if (eraseAll && !confirmErase()) return;
+  return device;
+}
+
 export function firmwareSelection(replacement) {
   if (/\.bin$/i.test(replacement.name) && replacement.size > 0) return replacement;
 }

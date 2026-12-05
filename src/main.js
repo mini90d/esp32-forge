@@ -2,7 +2,7 @@ import './style.css';
 import { boards, boardById, boardsForChip, chipForBoard, pinMap } from '../shared/boards.js';
 import { eligibleProjects, projectSketch } from '../shared/projects.js';
 import { createWorkspace, generateSketch, resizeWorkspace, restoreBlocks, saveBlocks, validateBlocks } from './blocks.js';
-import { choosePort, firmwareSelection, flashFirmware, identifyChip, openMonitor, parseAddress } from './serial.js';
+import { chooseFlashPort, choosePort, firmwareSelection, flashFirmware, identifyChip, openMonitor, parseAddress } from './serial.js';
 import { askAI, providers, suggestedCode } from './ai.js';
 import { parseProject, projectStore } from './project-store.js';
 import { serialPlotter } from './plotter.js';
@@ -174,9 +174,7 @@ function projectAction(operation) {
 }
 
 function flashSettings(board) {
-  const eraseAll = $('erase-flash').checked;
-  if (eraseAll && !confirm('Erase ALL flash contents, including settings and saved data, before writing?')) return null;
-  return { verify: $('verify-flash').checked, eraseAll, expectedChip: board && chipForBoard(board) };
+  return { verify: $('verify-flash').checked, eraseAll: $('erase-flash').checked, expectedChip: board && chipForBoard(board) };
 }
 
 async function flash(device, data, address, settings) {
@@ -245,8 +243,8 @@ $('load-project').onclick = async () => {
 $('flash-project').onclick = () => exclusive(async () => {
   const board = currentBoard(), project = projectSelect.value;
   const settings = flashSettings(board);
-  if (!settings) return;
-  const device = await choosePort();
+  const device = await chooseFlashPort(settings);
+  if (!device) return;
   const sketch = await projectSketch(board, project, loadText);
   await flash(device, await build(board, sketch), 0, settings);
 });
@@ -332,8 +330,8 @@ $('flash-file').onclick = () => exclusive(async () => {
   const address = parseAddress($('address').value);
   const file = selectedFile;
   const settings = flashSettings();
-  if (!settings) return;
-  const device = await choosePort();
+  const device = await chooseFlashPort(settings);
+  if (!device) return;
   await flash(device, new Uint8Array(await file.arrayBuffer()), address, settings);
 });
 $('build').onclick = () => exclusive(async () => {
@@ -345,8 +343,8 @@ $('build-flash').onclick = () => exclusive(async () => {
   const board = currentBoard();
   const code = editor.value;
   const settings = flashSettings(board);
-  if (!settings) return;
-  const device = await choosePort();
+  const device = await chooseFlashPort(settings);
+  if (!device) return;
   await flash(device, await build(board, code), 0, settings);
 });
 $('monitor').onclick = () => exclusive(async () => {
