@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#111723">
+    <title>ESP32 Forge</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="brand"><span class="mark" aria-hidden="true">ϟ</span> ESP32 Forge</div>
+      <span id="serial-support" class="badge">Checking Web Serial…</span>
+    </header>
+    <main>
+      <section class="intro">
+        <p class="eyebrow">THE ESP32 WORKBENCH</p>
+        <h1>Build it. Flash it. Play it.</h1>
+        <p>Pick your board, start with blocks or a project, and put your code on real hardware.</p>
+      </section>
+      <div class="columns">
+        <aside aria-label="Board and firmware">
+          <section class="card">
+            <h2>1. Choose your board</h2>
+            <label for="board">Board profile</label>
+            <select id="board"></select>
+            <p id="board-notes" class="muted"></p>
+          </section>
+          <section class="card">
+            <h2>Starter projects</h2>
+            <label for="project">Project</label>
+            <select id="project"></select>
+            <button id="load-project" class="secondary">Load into editor</button>
+            <p id="project-notes" class="muted"></p>
+          </section>
+          <section class="card">
+            <h2>Flash a .bin</h2>
+            <label id="drop-zone" class="drop-zone" for="binary">
+              Drop a firmware file or browse
+              <input id="binary" type="file" accept=".bin,application/octet-stream">
+            </label>
+            <p id="file-name" class="muted">No firmware selected</p>
+            <label for="address">Flash address (hex)</label>
+            <input id="address" value="0x0" spellcheck="false">
+            <p class="muted">Use 0x0 for a Forge merged image. For other files, follow the firmware publisher's instructions.</p>
+            <button id="flash-file">Flash selected file</button>
+          </section>
+        </aside>
+        <div class="work">
+          <section class="card editor">
+            <h2>2. Make your sketch</h2>
+            <div class="tabs" aria-label="Editor view">
+              <button id="show-code" class="tab" aria-pressed="true">Arduino C++</button>
+              <button id="show-blocks" class="tab" aria-pressed="false">Blocks</button>
+            </div>
+            <div id="code-view">
+              <textarea id="code" aria-label="Arduino C++ sketch" spellcheck="false"></textarea>
+            </div>
+            <div id="blocks-view" hidden>
+              <div id="block-editor" aria-label="Blockly workspace"></div>
+              <button id="generate" class="secondary">Generate C++ into editor</button>
+            </div>
+            <div class="actions">
+              <button id="build">Build &amp; download</button>
+              <button id="build-flash">Build &amp; flash</button>
+            </div>
+            <progress id="progress" aria-label="Flash progress" max="100" value="0" hidden></progress>
+            <p id="status" role="status">Ready. Build &amp; flash opens a USB port picker.</p>
+          </section>
+          <details class="card">
+            <summary>AI sketch helper</summary>
+            <p class="muted">Your key is saved in this browser only and sent directly to the selected provider. Your prompt and current sketch are also sent.</p>
+            <div class="form-row">
+              <label>Provider <select id="provider"><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option></select></label>
+              <label>API key <input id="api-key" type="password" autocomplete="off" placeholder="Paste your API key"></label>
+              <label>Model <input id="model" spellcheck="false"></label>
+            </div>
+            <label for="prompt">What should the sketch do?</label>
+            <textarea id="prompt" rows="3" placeholder="Write a starter sketch or explain and fix my current code…"></textarea>
+            <div class="actions">
+              <button id="ask-ai">Ask AI</button>
+              <button id="apply-ai" class="secondary" disabled>Use suggestion in editor</button>
+            </div>
+            <pre id="ai-output" aria-live="polite"></pre>
+          </details>
+          <section class="card">
+            <h2>3. Serial monitor</h2>
+            <div class="actions">
+              <label>Baud <input id="baud" type="number" min="1" value="115200"></label>
+              <button id="monitor">Connect</button>
+              <button id="clear" class="secondary">Clear</button>
+            </div>
+            <pre id="terminal" aria-label="Serial and flashing output" tabindex="0"></pre>
+            <form id="serial-send" class="actions">
+              <input id="serial-message" aria-label="Serial message" placeholder="Message (sends a newline)">
+              <button id="send" class="secondary" disabled>Send</button>
+            </form>
+          </section>
+        </div>
+      </div>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

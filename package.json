@@ -1,0 +1,22 @@
+{
+  "name": "esp32-forge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.12" },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "start": "node server/index.js",
+    "test": "node --test",
+    "compile:matrix": "node scripts/matrix.js"
+  },
+  "dependencies": {
+    "blockly": "^12.4.1",
+    "esptool-js": "^0.7.1",
+    "express": "^5.1.0"
+  },
+  "devDependencies": {
+    "vite": "^7.3.0"
+  }
+}
