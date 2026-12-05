@@ -1,5 +1,5 @@
 const colors = ['#a1f0c3', '#80b8ff', '#ffb785', '#f59de2'];
-const number = /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+const number = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 
 export function parseSample(line) {
   const tokens = line.trim().split(/[\s,;]+/);

@@ -140,6 +140,9 @@ test('local project snapshots retain code, board and blocks but exclude unknown 
 test('plotter parses numeric and labeled lines while leaving freeform output in the console', () => {
   assert.deepEqual({ ...parseSample('temp:23.8 humidity=4e1') }, { temp: 23.8, humidity: 40 });
   assert.deepEqual({ ...parseSample('1, -2') }, { value1: 1, value2: -2 });
+  assert.deepEqual({ ...parseSample('+23.8') }, { value: 23.8 });
+  assert.deepEqual({ ...parseSample('gain:+2e-1') }, { gain: 0.2 });
+  assert.equal(parseSample('++23.8'), null);
   assert.equal(parseSample('Booting board'), null);
   assert.equal(parseSample('a:Infinity'), null);
 });
