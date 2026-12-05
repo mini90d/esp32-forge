@@ -7,7 +7,7 @@ import { eligibleProjects, projectSketch } from '../shared/projects.js';
 import { librarySpec } from '../server/libraries.js';
 import { suggestedCode } from '../src/ai.js';
 import { generateSketch } from '../src/blocks.js';
-import { parseAddress } from '../src/serial.js';
+import { flashRegions, parseAddress } from '../src/serial.js';
 import { parseSample } from '../src/plotter.js';
 import { parseProject, projectStore } from '../src/project-store.js';
 
@@ -60,6 +60,44 @@ test('flash addresses are hexadecimal and rejects malformed addresses', () => {
   assert.equal(parseAddress(' 0x0 '), 0);
   assert.equal(parseAddress('10000'), 0x10000);
   for (const value of ['', '-1', '0xW', '0x100000000']) assert.throws(() => parseAddress(value), /flash address/i);
+});
+
+test('no-erase merged flashing writes only the bootloader, partition table and app', () => {
+  for (const bootloaderAddress of [0x1000, 0]) {
+    const merged = new Uint8Array(0x40000).fill(0xff);
+    const bytes = new DataView(merged.buffer);
+    for (const address of [bootloaderAddress, 0x10000]) {
+      merged.set([0xe9, 1], address);
+      merged[address + 23] = 1;
+      bytes.setUint32(address + 28, 16, true);
+    }
+    bytes.setUint16(0x8000, 0x50aa, true);
+    bytes.setUint8(0x8002, 1);
+    bytes.setUint32(0x8004, 0x9000, true);
+    bytes.setUint32(0x8008, 0x5000, true);
+    bytes.setUint16(0x8020, 0x50aa, true);
+    bytes.setUint8(0x8022, 0);
+    bytes.setUint32(0x8024, 0x10000, true);
+    bytes.setUint32(0x8028, 0x10000, true);
+    merged[0xe000] = 1;
+
+    const simulatedFlash = new Uint8Array(merged.length).fill(0xa5);
+    const regions = flashRegions(merged, 0, bootloaderAddress, false);
+    assert.deepEqual(regions.map(({ address, data }) => [address, data.length]), [
+      [bootloaderAddress, 96], [0x8000, 0xc00], [0x10000, 96],
+    ]);
+    for (const { address, data } of regions) {
+      simulatedFlash.fill(0xff, address, Math.ceil((address + data.length) / 0x1000) * 0x1000);
+      simulatedFlash.set(data, address);
+    }
+    assert.ok(simulatedFlash.subarray(0x9000, 0x10000).every((value) => value === 0xa5));
+    assert.equal(simulatedFlash[0x20000], 0xa5);
+    assert.deepEqual(flashRegions(merged, 0, bootloaderAddress, true), [{ address: 0, data: merged }]);
+    const raw = merged.subarray(0x10000, 0x10060);
+    assert.deepEqual(flashRegions(raw, 0x10000, bootloaderAddress, false), [{ address: 0x10000, data: raw }]);
+    bytes.setUint32(0x10000 + 28, 0x10000, true);
+    assert.throws(() => flashRegions(merged, 0, bootloaderAddress, false), /Truncated ESP32 image/);
+  }
 });
 
 test('only a fenced Arduino code suggestion can be inserted into the editor', () => {
