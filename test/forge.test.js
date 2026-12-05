@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { crc32, inflateSync } from 'node:zlib';
 import * as Blockly from 'blockly';
+import { ESPLoader } from 'esptool-js';
 import { boards, boardById, boardsForChip, pinMap } from '../shared/boards.js';
 import { eligibleProjects, projectSketch } from '../shared/projects.js';
 import { librarySpec } from '../server/libraries.js';
 import { suggestedCode } from '../src/ai.js';
 import { generateSketch } from '../src/blocks.js';
-import { choosePort, firmwareSelection, flashRegions, parseAddress } from '../src/serial.js';
+import { choosePort, firmwareSelection, flashFirmware, flashRegions, parseAddress } from '../src/serial.js';
 import { parseSample } from '../src/plotter.js';
 import { parseProject, projectStore } from '../src/project-store.js';
 
@@ -78,42 +81,111 @@ test('only non-empty .bin files can be armed for flashing', () => {
   assert.equal(firmwareSelection({ name: 'empty.bin', size: 0 }), undefined);
 });
 
-test('no-erase merged flashing writes only the bootloader, partition table and app', () => {
-  for (const bootloaderAddress of [0x1000, 0]) {
-    const merged = new Uint8Array(0x40000).fill(0xff);
-    const bytes = new DataView(merged.buffer);
-    for (const address of [bootloaderAddress, 0x10000]) {
-      merged.set([0xe9, 1], address);
-      merged[address + 23] = 1;
-      bytes.setUint32(address + 28, 16, true);
-    }
-    bytes.setUint16(0x8000, 0x50aa, true);
-    bytes.setUint8(0x8002, 1);
-    bytes.setUint32(0x8004, 0x9000, true);
-    bytes.setUint32(0x8008, 0x5000, true);
-    bytes.setUint16(0x8020, 0x50aa, true);
-    bytes.setUint8(0x8022, 0);
-    bytes.setUint32(0x8024, 0x10000, true);
-    bytes.setUint32(0x8028, 0x10000, true);
-    merged[0xe000] = 1;
-
-    const simulatedFlash = new Uint8Array(merged.length).fill(0xa5);
-    const regions = flashRegions(merged, 0, bootloaderAddress, false);
-    assert.deepEqual(regions.map(({ address, data }) => [address, data.length]), [
-      [bootloaderAddress, 96], [0x8000, 0xc00], [0x10000, 96],
-    ]);
-    for (const { address, data } of regions) {
-      simulatedFlash.fill(0xff, address, Math.ceil((address + data.length) / 0x1000) * 0x1000);
-      simulatedFlash.set(data, address);
-    }
-    assert.ok(simulatedFlash.subarray(0x9000, 0x10000).every((value) => value === 0xa5));
-    assert.equal(simulatedFlash[0x20000], 0xa5);
-    assert.deepEqual(flashRegions(merged, 0, bootloaderAddress, true), [{ address: 0, data: merged }]);
-    const raw = merged.subarray(0x10000, 0x10060);
-    assert.deepEqual(flashRegions(raw, 0x10000, bootloaderAddress, false), [{ address: 0x10000, data: raw }]);
-    bytes.setUint32(0x10000 + 28, 0x10000, true);
-    assert.throws(() => flashRegions(merged, 0, bootloaderAddress, false), /Truncated ESP32 image/);
+function makeMergedImage(length, partitions, checksum = true) {
+  const image = new Uint8Array(length).fill(0xff);
+  const bytes = new DataView(image.buffer);
+  let entry = 0x8000;
+  for (const [type, subtype, start, size] of partitions) {
+    bytes.setUint16(entry, 0x50aa, true);
+    image.set([type, subtype], entry + 2);
+    bytes.setUint32(entry + 4, start, true);
+    bytes.setUint32(entry + 8, size, true);
+    image.set(new TextEncoder().encode(`part-${start.toString(16)}\0`), entry + 12);
+    bytes.setUint32(entry + 28, 0, true);
+    entry += 32;
   }
+  if (checksum) {
+    const digest = createHash('md5').update(image.subarray(0x8000, entry)).digest();
+    bytes.setUint16(entry, 0xebeb, true);
+    image.set(digest, entry + 16);
+  }
+  return image;
+}
+
+function simulateFlash(t, memory) {
+  let start, blocks;
+  const verified = [];
+  const loader = ESPLoader.prototype;
+  t.mock.method(loader, 'main', async function () {
+    this.chip = { CHIP_NAME: 'ESP32', BOOTLOADER_FLASH_OFFSET: 0x1000 };
+    this.IS_STUB = true;
+  });
+  t.mock.method(loader, 'after', async () => {});
+  t.mock.method(loader, 'flashDeflBegin', async function (size, compressedSize, address) {
+    start = address;
+    blocks = [];
+    memory.fill(0xff, start, Math.ceil((start + size) / 0x1000) * 0x1000);
+    return Math.ceil(compressedSize / this.FLASH_WRITE_SIZE);
+  });
+  t.mock.method(loader, 'flashDeflBlock', async (block) => { blocks.push(block); });
+  t.mock.method(loader, 'flashDeflFinish', async () => { memory.set(inflateSync(Buffer.concat(blocks)), start); });
+  t.mock.method(loader, 'flashMd5sum', async (address, size) => {
+    verified.push([address, size]);
+    return createHash('md5').update(memory.subarray(address, address + size)).digest('hex');
+  });
+  return verified;
+}
+
+function setEspImage(image, address, marker) {
+  image.set([0xe9, 1], address);
+  image[address + 23] = 0;
+  new DataView(image.buffer).setUint32(address + 28, 16, true);
+  image[address + 32] = marker;
+}
+
+test('factory flash writes and verifies recovery and main apps while preserving NVS and its keys', async (t) => {
+  const image = makeMergedImage(0xe1000, [
+    [0, 0x10, 0xe0000, 0x40000], [1, 2, 0x9000, 0x4000], [1, 4, 0xd000, 0x1000],
+    [1, 0, 0xe000, 0x2000], [0, 0, 0x10000, 0xd0000],
+  ]);
+  setEspImage(image, 0x1000, 1);
+  setEspImage(image, 0x10000, 2);
+  setEspImage(image, 0xe0000, 3);
+  const memory = new Uint8Array(image.length).fill(0xa5);
+  const verified = simulateFlash(t, memory);
+  await flashFirmware({ getInfo: () => ({}) }, image, 0, () => {}, () => {}, { verify: true });
+  assert.deepEqual(verified, [[0, 0x9000], [0xe000, image.length - 0xe000]]);
+  assert.deepEqual(memory.subarray(0, 0x9000), image.subarray(0, 0x9000));
+  assert.ok(memory.subarray(0x9000, 0xe000).every((byte) => byte === 0xa5));
+  assert.deepEqual(memory.subarray(0xe000), image.subarray(0xe000));
+});
+
+function setOtaSequence(image, address, sequence) {
+  const bytes = new DataView(image.buffer);
+  bytes.setUint32(address, sequence, true);
+  bytes.setUint32(address + 28, crc32(image.subarray(address, address + 4), 0xffffffff), true);
+}
+
+test('writing a new sketch replaces the valid selector for the previously active second OTA slot', async (t) => {
+  const image = makeMergedImage(0x20000, [
+    [1, 2, 0x9000, 0x5000], [1, 0, 0xe000, 0x2000],
+    [0, 0x10, 0x10000, 0x20000], [0, 0x11, 0x30000, 0x20000],
+  ], false);
+  setOtaSequence(image, 0xe000, 1);
+  setEspImage(image, 0x1000, 1);
+  setEspImage(image, 0x10000, 2);
+  const memory = new Uint8Array(0x50000).fill(0xff);
+  setOtaSequence(memory, 0xf000, 2);
+  setEspImage(memory, 0x30000, 3);
+  const verified = simulateFlash(t, memory);
+  await flashFirmware({ getInfo: () => ({}) }, image, 0, () => {}, () => {}, { verify: true });
+  assert.deepEqual(memory.subarray(0xe000, 0x10000), image.subarray(0xe000, 0x10000));
+  assert.equal(memory[0x10020], 2);
+  assert.equal(memory[0x30020], 3);
+  assert.deepEqual(verified, [[0, 0x9000], [0xe000, image.length - 0xe000]]);
+});
+
+test('raw writes are used with erase, nonzero offsets, or an absent or invalid table', () => {
+  const image = makeMergedImage(0x10000, [[1, 2, 0x9000, 0x5000]]);
+  assert.equal(flashRegions(image, 0, false).length, 2);
+  assert.deepEqual(flashRegions(image, 0, true), [{ address: 0, data: image }]);
+  assert.deepEqual(flashRegions(image, 0x10000, false), [{ address: 0x10000, data: image }]);
+  const truncated = image.subarray(0, 0x801f);
+  assert.deepEqual(flashRegions(truncated, 0, false), [{ address: 0, data: truncated }]);
+  image[0x8030] ^= 1;
+  assert.deepEqual(flashRegions(image, 0, false), [{ address: 0, data: image }]);
+  image.fill(0xff);
+  assert.deepEqual(flashRegions(image, 0, false), [{ address: 0, data: image }]);
 });
 
 test('only a fenced Arduino code suggestion can be inserted into the editor', () => {
