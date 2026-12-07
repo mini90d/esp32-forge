@@ -2,8 +2,8 @@
 
 **26/26 passed.** Run `npm run compile:matrix` to regenerate.
 
-- arduino-cli  Version: 1.3.1 Commit: 08ff7e2b Date: 2025-08-28T13:51:45Z
-- Espressif Arduino core: 3.3.5
+- arduino-cli  Version: 1.6.0 Commit: 50a0e80da Date: 2026-11-10T15:30:50Z
+- Espressif Arduino core: 4.0.0
 - A pass means Arduino CLI produced a merged binary. It does not verify gameplay, screen refresh or USB flashing on hardware.
 
 | Board | Project | Result | Merged bytes |
